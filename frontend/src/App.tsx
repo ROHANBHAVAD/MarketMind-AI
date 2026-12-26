@@ -128,15 +128,15 @@ export default function App() {
         <section className="install-dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
           <div className="brand login-brand"><ShieldCheck size={23}/><span>MarketMind <b>AI</b></span></div>
           <p className="eyebrow">WELCOME · INDIAN STOCK MARKET RESEARCH</p>
-          <h2 id="welcome-title">Use MarketMind on your phone</h2>
-          <p className="dialog-copy">This app is designed to support your independent research on the Indian stock market—not to pressure you or make decisions for you.</p>
+          <h2 id="welcome-title">MarketMind works in your browser</h2>
+          <p className="dialog-copy">No download or installation is required. Continue in your browser, or optionally add MarketMind to your home screen for quicker access. This app supports independent Indian stock-market research—not decisions on your behalf.</p>
           <div className="disclaimer">
             <strong>Important disclaimer</strong>
             <p>For research and educational use only. It is not financial advice, does not guarantee returns, and does not place trades. Markets involve risk; verify information and make your own decisions.</p>
           </div>
           <div className="dialog-actions">
-            <button className="primary" onClick={installApp}>Install app</button>
-            <button className="secondary-button" onClick={() => setShowWelcome(false)}>Continue in browser</button>
+            <button className="primary" onClick={() => setShowWelcome(false)}>Continue in browser</button>
+            <button className="secondary-button" onClick={installApp}>Install app (optional)</button>
           </div>
         </section>
       </div>

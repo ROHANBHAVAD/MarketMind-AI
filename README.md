@@ -2,7 +2,7 @@
 
 MarketMind AI is a mobile-first Indian equity quantitative research platform. It provides ranking, intraday/swing analysis, risk calculations, signal tracking, synthetic demo data, live Angel One historical-candle requests, and an honest no-opportunity state. It is **paper research only** and never places, modifies or cancels orders.
 
-The frontend is an installable Progressive Web App (PWA). Browser visitors see a first-open research disclaimer and install prompt, with an **Install app** control also available on the login and dashboard screens. On Android Chrome, the control opens the native install prompt when supported; otherwise it shows the browser's **Install app** / **Add to Home screen** steps.
+The frontend is an installable Progressive Web App (PWA), but installation is optional: users can open the HTTPS link and continue in their browser without downloading anything. The first-open disclaimer makes this clear. An optional **Install app** control is available on the login and dashboard screens; on Android Chrome it opens the native prompt when supported, otherwise it shows the browser's **Install app** / **Add to Home screen** steps.
 
 ## Architecture
 
