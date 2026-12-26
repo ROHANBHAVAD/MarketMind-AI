@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, BarChart3, Bell, Calculator, LayoutDashboard, LineChart, Settings, ShieldCheck, TrendingUp } from "lucide-react";
 
 type Dashboard = {
@@ -12,6 +12,16 @@ type Dashboard = {
   top_intraday: any[];
   top_swing: any[];
   warning?: string | null;
+};
+
+type MarketSignal = {
+  symbol: string;
+  direction: string;
+  strategy: string;
+  entry: number;
+  stop_loss: number;
+  risk_reward: number;
+  score: number;
 };
 
 type BeforeInstallPromptEvent = Event & {
@@ -36,13 +46,21 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
 export default function App() {
   const [active, setActive] = useState("Dashboard");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [dashboardSignals, setDashboardSignals] = useState<MarketSignal[]>([]);
   const [signals, setSignals] = useState<any[]>([]);
   const [risk, setRisk] = useState({ capital: 100000, entry: 100, exit_price: 102, stop_loss: 98, quantity: 50, direction: "BUY" });
   const [riskResult, setRiskResult] = useState<any>(null);
   const [loadError, setLoadError] = useState("");
   const [scannerError, setScannerError] = useState("");
+  const [dashboardScanError, setDashboardScanError] = useState("");
   const [riskError, setRiskError] = useState("");
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(
+    () => "Notification" in window ? Notification.permission : "unsupported"
+  );
+  const [notificationStatus, setNotificationStatus] = useState("");
   const [retryCount, setRetryCount] = useState(0);
+  const seenSignalKeys = useRef(new Set<string>());
+  const initialScanComplete = useRef(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(() => window.matchMedia("(display-mode: standalone)").matches);
   const [showWelcome, setShowWelcome] = useState(() => !window.matchMedia("(display-mode: standalone)").matches);
@@ -102,6 +120,73 @@ export default function App() {
       });
     return () => { cancelled = true; };
   }, [active, retryCount]);
+
+  useEffect(() => {
+    if (active !== "Dashboard") return;
+    let cancelled = false;
+    const scanForDashboard = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const result = await apiJson<{ opportunities: MarketSignal[]; message?: string | null }>("/api/scanner/intraday");
+        if (cancelled) return;
+        const opportunities = result.opportunities || [];
+        setDashboardSignals(opportunities);
+        setDashboardScanError(result.message || "");
+        const currentKeys = opportunities.map(signal => `${signal.strategy}:${signal.symbol}:${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}`);
+        if (!initialScanComplete.current) {
+          currentKeys.forEach(key => seenSignalKeys.current.add(key));
+          initialScanComplete.current = true;
+          return;
+        }
+        for (const signal of opportunities) {
+          const key = `${signal.strategy}:${signal.symbol}:${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}`;
+          if (seenSignalKeys.current.has(key)) continue;
+          seenSignalKeys.current.add(key);
+          if (notificationPermission === "granted") {
+            try {
+              const title = `MarketMind AI: ${signal.strategy} setup`;
+              const body = `${signal.symbol} · ${signal.direction} · Entry ₹${signal.entry} · Score ${signal.score}`;
+              const registration = await navigator.serviceWorker.getRegistration();
+              if (registration) {
+                await registration.showNotification(title, { body, icon: "/marketmind-icon.svg", tag: key });
+              } else {
+                new Notification(title, { body, icon: "/marketmind-icon.svg" });
+              }
+            } catch (error) {
+              console.error("Could not display market alert", error);
+            }
+          }
+        }
+      } catch (error) {
+        if (!cancelled) setDashboardScanError(error instanceof Error ? error.message : "Market scan is unavailable.");
+      }
+    };
+    void scanForDashboard();
+    const intervalId = window.setInterval(() => { void scanForDashboard(); }, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [active, notificationPermission, retryCount]);
+
+  async function enableBrowserNotifications() {
+    if (!("Notification" in window)) {
+      setNotificationPermission("unsupported");
+      setNotificationStatus("This browser does not support notifications.");
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      setNotificationPermission(permission);
+      setNotificationStatus(
+        permission === "granted"
+          ? "Browser alerts are enabled while MarketMind is open."
+          : "Allow notifications in your browser settings to receive alerts."
+      );
+    } catch (error) {
+      setNotificationStatus(error instanceof Error ? error.message : "Could not enable browser notifications.");
+    }
+  }
 
   async function calculateRisk() {
     setRiskError("");
@@ -178,11 +263,17 @@ export default function App() {
         <header>
           <div><p className="eyebrow">QUANTITATIVE RESEARCH</p><h1>{active}</h1></div>
           <div className="status"><span className={`dot ${dashboard?.data_mode === "demo" ? "demo" : dashboard ? "live" : ""}`}/>{dashboard ? `${dashboard.data_mode.toUpperCase()} MODE` : loadError ? "API OFFLINE" : "CONNECTING"}</div>
-          <button className="icon-button" aria-label="Notifications"><Bell size={19}/></button>
+          <button
+            className="icon-button"
+            aria-label={notificationPermission === "granted" ? "Browser notifications enabled" : "Enable browser notifications"}
+            title={notificationPermission === "granted" ? "Browser notifications enabled" : "Enable browser notifications"}
+            onClick={enableBrowserNotifications}
+          ><Bell size={19}/></button>
           {!isStandalone && <button className="install-button" onClick={installApp}>Install app</button>}
         </header>
 
         {loadError && <div className="alert connection-alert" role="status"><span>{loadError}</span><button className="secondary-button" onClick={() => setRetryCount(count => count + 1)}>Retry</button></div>}
+        {notificationStatus && <div className="alert" role="status">{notificationStatus}</div>}
         {dashboard?.warning && <div className="alert">{dashboard.warning}</div>}
 
         {active === "Dashboard" && <>
@@ -203,7 +294,16 @@ export default function App() {
           </section>
           <article className="card opportunities">
             <div className="section-head"><div><p className="eyebrow">CURRENT SCAN</p><h2>High-quality opportunities</h2></div></div>
-            <div className="empty"><BarChart3 size={28}/><strong>{loadError ? "MARKET DATA IS NOT CONNECTED." : "NO HIGH-QUALITY OPPORTUNITY FOUND."}</strong><span>{loadError ? "The app is open; market data will appear once the backend is connected." : "Signals appear only when evidence passes validation."}</span></div>
+            {dashboardSignals.length > 0 ? <div className="table">{dashboardSignals.map(signal => (
+              <article className="signal-row" key={`${signal.strategy}:${signal.symbol}`}>
+                <div><strong>{signal.symbol}</strong><span>{signal.direction} · {signal.strategy}</span></div>
+                <div><span>Entry</span><strong>₹{signal.entry}</strong></div>
+                <div><span>Stop</span><strong>₹{signal.stop_loss}</strong></div>
+                <div><span>R/R</span><strong>{signal.risk_reward}</strong></div>
+                <div><span>Score</span><strong>{signal.score}</strong></div>
+              </article>
+            ))}</div> :
+              <div className="empty"><BarChart3 size={28}/><strong>{loadError || dashboardScanError ? "MARKET DATA IS NOT CONNECTED." : "NO HIGH-QUALITY OPPORTUNITY FOUND."}</strong><span>{loadError || dashboardScanError || "The scanner refreshes every five minutes while this page is open."}</span></div>}
           </article>
         </>}
 

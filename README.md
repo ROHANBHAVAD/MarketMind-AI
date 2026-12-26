@@ -193,6 +193,8 @@ Free hosting is on-demand only: no reliable continuous scan worker, instant aler
 
 The Vercel proxy exposes only the public dashboard, scanner, health, and stateless risk-calculation routes; private portfolio/settings APIs are not proxied. Keep Angel One credentials only on the backend host.
 
+The dashboard checks the intraday scanner every five minutes while the page is open. Visitors can opt in with the bell button to receive browser notifications for newly qualified signals. Notifications require browser permission and are best-effort only while the app is active; they are not delivered while the page is closed or the free backend is asleep. Installing the app is not required.
+
 ## Deployment scope and live-data limits
 
 Production Docker does not start the demo-only worker as a live scanner. Live index quotes, live WebSocket streaming, full NSE universe management and persistent signal outcome tracking still need implementation before treating this as a continuously operating market-monitoring service. Live stock scanning uses the configured CSV universe and historical candles, and can be manually requested through the app/API. Verify provider permissions and live responses in your Angel One account before relying on research outputs.
