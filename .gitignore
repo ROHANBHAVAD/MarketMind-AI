@@ -1,0 +1,15 @@
+.env
+*.env
+.env.*
+!backend/.env.example
+!.env.production.example
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.db
+*.tsbuildinfo
+backend/config/angel_scrip_master.json
+.venv/
+node_modules/
+frontend/dist/
+.DS_Store

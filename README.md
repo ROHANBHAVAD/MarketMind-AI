@@ -1,0 +1,202 @@
+# MarketMind AI
+
+MarketMind AI is a mobile-first Indian equity quantitative research platform. It provides ranking, intraday/swing analysis, risk calculations, signal tracking, synthetic demo data, live Angel One historical-candle requests, and an honest no-opportunity state. It is **paper research only** and never places, modifies or cancels orders.
+
+The frontend is an installable Progressive Web App (PWA). On Android, open its HTTPS URL in Chrome and choose **Install app** or **Add to Home screen**.
+
+## Architecture
+
+- `backend/`: FastAPI REST/WebSocket API, SQLite/PostgreSQL SQLAlchemy models, quant engine and scanner services.
+- `frontend/`: React/Vite/TypeScript mobile-first dashboard.
+- `worker/`: persistent background scanner process.
+- `scripts/`: database initialization and provider/model helpers.
+- `docs/`: architecture and model documentation.
+
+## Windows 11 installation
+
+```powershell
+cd "C:\programming\trading\Marketmind AI\marketmind_ai"
+
+py -3.13 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r backend\requirements.txt
+# Optional only if adding/training ML models:
+pip install -r backend\requirements-ml.txt
+
+Copy-Item backend\.env.example backend\.env
+cd frontend
+npm install
+npm run build
+```
+
+## Start the application
+
+Backend:
+
+```powershell
+cd "C:\programming\trading\Marketmind AI\marketmind_ai"
+.venv\Scripts\Activate.ps1
+cd backend
+python run.py
+```
+
+Frontend:
+
+```powershell
+cd "C:\programming\trading\Marketmind AI\marketmind_ai\frontend"
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+Scanner worker:
+
+```powershell
+cd "C:\programming\trading\Marketmind AI\marketmind_ai"
+.venv\Scripts\Activate.ps1
+python worker\scanner_worker.py
+```
+
+## Database
+
+SQLite is the default development database. Initialize PostgreSQL by setting `DATABASE_URL`, for example:
+
+```text
+DATABASE_URL=postgresql+psycopg://user:password@host:5432/marketmind
+```
+
+Initialize:
+
+```powershell
+python scripts\initialize_database.py
+```
+
+## Demo and live modes
+
+Demo mode is explicit and uses labelled synthetic OHLCV data. It must never be presented as live:
+
+```text
+DATA_MODE=demo
+```
+
+Live mode requires Angel One credentials:
+
+```text
+DATA_MODE=live
+ANGEL_API_KEY=
+ANGEL_CLIENT_CODE=
+ANGEL_PASSWORD=
+ANGEL_TOTP_SECRET=
+```
+
+Never commit `backend/.env`.
+
+## Angel One setup
+
+1. Obtain SmartAPI credentials and ensure market-data API permissions are enabled.
+2. Add only market-data credentials to `backend/.env`.
+3. Set `DATA_MODE=live`.
+4. Update [nse_universe.csv](config/nse_universe.csv) if needed.
+5. Download the instrument master with `python scripts\download_instruments.py`.
+6. Live scanner and stock history endpoints use Angel One candles; only symbols in `config/nse_universe.csv` are scanned by default.
+7. Index widgets and a live quote WebSocket are not wired into the live dashboard yet; the UI labels this rather than substituting demo values.
+8. The provider intentionally performs no order actions.
+
+## Telegram setup
+
+Create a bot with BotFather and obtain a chat ID, then set:
+
+```text
+TELEGRAM_BOT_TOKEN=...
+TELEGRAM_CHAT_ID=...
+```
+
+## Tests
+
+```powershell
+cd backend
+python -m pytest -q
+```
+
+## Local Docker development
+
+```powershell
+docker compose up --build
+```
+
+## Production deployment and Android installation
+
+This deployment uses a Linux VPS with Docker, a public domain, and automatic HTTPS from Caddy. Point the domain's DNS A/AAAA records to the VPS and allow inbound TCP ports 80 and 443 (and UDP 443). The API and PostgreSQL are not exposed directly to the internet; the browser reaches them through same-origin Nginx routing.
+
+1. Copy the project to the VPS.
+2. Create the production environment file and a long random database password:
+
+```bash
+cp .env.production.example .env.production
+nano .env.production
+```
+
+Set `DOMAIN` and `POSTGRES_PASSWORD`. Put Angel One credentials in `backend/.env`, set `DATA_MODE=live`, and ensure the file is readable only by the deployment user:
+
+```bash
+cp backend/.env.example backend/.env
+nano backend/.env
+chmod 600 .env.production backend/.env
+```
+
+Transfer the Angel One API key, client code, PIN/password and TOTP secret into that server-side env file using a secure method. Never add either env file to source control.
+
+3. Build and start the HTTPS app, API and database:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+4. Download the NSE/Angel instrument master into its persistent volume:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml exec backend python scripts/download_instruments.py
+```
+
+5. Open `https://YOUR_DOMAIN` on Android in Chrome. Use the visible **Install app** prompt, or Chrome menu → **Install app** / **Add to Home screen**. The app shell can load offline; market APIs intentionally require an online connection.
+
+Update deployment:
+
+```bash
+git pull
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+Back up Docker volumes `postgres-data`, `backend-data`, `caddy-data` and keep both env files outside source control. Do not expose port 8000 or 5432 publicly.
+
+## Separate frontend/backend hosts
+
+### Fully free personal setup (on-demand; not always-on)
+
+The PWA can be hosted on Vercel Free, the FastAPI API on Render Free, and PostgreSQL on Supabase Free. This does not require your laptop to stay on, but the free Render API sleeps while idle, so the first mobile request may take a while to wake it. The Supabase free database may pause under inactivity/plan rules. Free tiers and eligibility can change.
+
+1. Create a **private** GitHub repository and push this project. `.env` files and the downloaded instrument master are ignored; do not make secrets public.
+2. Deploy `frontend/` as a Vercel project. Set build environment variable `VITE_API_BASE_URL` to the Render API origin, e.g. `https://marketmind-ai-api.onrender.com` (no trailing slash). Vercel serves the HTTPS installable PWA.
+3. Create a Supabase free project and copy its PostgreSQL connection URI for `DATABASE_URL`.
+4. Create a Render Web Service from `render.yaml` (Blueprint) or connect the repository manually. Set secret environment variables in Render:
+   - `DATABASE_URL`: Supabase PostgreSQL URI
+   - `CORS_ORIGINS`: exact Vercel HTTPS origin, e.g. `https://your-project.vercel.app`
+   - `MARKETMIND_ACCESS_TOKEN`: a unique random token used to lock the personal API
+   - `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD`, `ANGEL_TOTP_SECRET`
+5. Wait for Render's `/api/health` check. The instrument master downloads at startup when absent. Check the `market_data` health field before using scanners.
+6. On Android Chrome, open the Vercel URL and choose **Install app** / **Add to Home screen**.
+
+Generate the access token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Enter that same token in Render's `MARKETMIND_ACCESS_TOKEN` and in the PWA sign-in screen on Android. The Android app keeps it in that browser's local storage; use **Lock app** to clear it. Do not put this token or Angel One keys in Vercel build variables. Angel One keys belong only in Render's backend environment variables.
+
+Free hosting is on-demand only: no reliable continuous scan worker, instant alerts, live WebSocket stream, or guaranteed uptime. Render sleeps while idle; the first request can take time. The scanners run when requested and the live dashboard explicitly reports that index quotes are not connected.
+
+For Vercel, set `VITE_API_BASE_URL` to the HTTPS backend origin at build time and configure backend `CORS_ORIGINS` to the exact Vercel domain. Keep the API on a backend host, not Vercel serverless.
+
+## Deployment scope and live-data limits
+
+Production Docker does not start the demo-only worker as a live scanner. Live index quotes, live WebSocket streaming, full NSE universe management and persistent signal outcome tracking still need implementation before treating this as a continuously operating market-monitoring service. Live stock scanning uses the configured CSV universe and historical candles, and can be manually requested through the app/API. Verify provider permissions and live responses in your Angel One account before relying on research outputs.
+
+## Risk and probability disclaimer
+
+Quantitative scores rank evidence; they are not probabilities or guarantees. Historical success probability is intentionally unavailable until sufficient real, chronologically validated samples exist. Use paper research only.

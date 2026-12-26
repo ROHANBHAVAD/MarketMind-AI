@@ -1,0 +1,32 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: sqlite:////data/marketmind.db
+      CORS_ORIGINS: http://localhost:5173
+      INSTRUMENT_MASTER_PATH: /data/angel_scrip_master.json
+    volumes:
+      - backend-data:/data
+    ports:
+      - "8000:8000"
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+volumes:
+  backend-data:
+  frontend-node-modules:

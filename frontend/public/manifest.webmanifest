@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "MarketMind AI",
+  "short_name": "MarketMind",
+  "description": "Mobile-first Indian market quantitative research dashboard",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#08111f",
+  "theme_color": "#08111f",
+  "icons": [
+    {
+      "src": "/marketmind-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
