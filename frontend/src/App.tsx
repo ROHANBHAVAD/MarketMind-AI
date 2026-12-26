@@ -14,6 +14,11 @@ type Dashboard = {
   warning?: string | null;
 };
 
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
+
 const nav = [
   ["Dashboard", LayoutDashboard], ["Intraday", Activity], ["Swing", TrendingUp],
   ["All Stocks", BarChart3], ["Backtesting", LineChart], ["Risk Calculator", Calculator],
@@ -37,17 +42,30 @@ export default function App() {
   const [risk, setRisk] = useState({ capital: 100000, entry: 100, exit_price: 102, stop_loss: 98, quantity: 50, direction: "BUY" });
   const [riskResult, setRiskResult] = useState<any>(null);
   const [loadError, setLoadError] = useState("");
-  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(() => window.matchMedia("(display-mode: standalone)").matches);
+  const [showWelcome, setShowWelcome] = useState(() => !window.matchMedia("(display-mode: standalone)").matches);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [accessToken, setAccessToken] = useState(() => localStorage.getItem("marketmind_access_token") || "");
   const [tokenDraft, setTokenDraft] = useState("");
 
   useEffect(() => {
     const handler = (event: Event) => {
       event.preventDefault();
-      setInstallPrompt(event);
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const installedHandler = () => {
+      setIsStandalone(true);
+      setInstallPrompt(null);
+      setShowWelcome(false);
+      setShowInstallGuide(false);
     };
     window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
+    window.addEventListener("appinstalled", installedHandler);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handler);
+      window.removeEventListener("appinstalled", installedHandler);
+    };
   }, []);
 
   useEffect(() => {
@@ -92,12 +110,58 @@ export default function App() {
     setSignals([]);
   }
 
+  async function installApp() {
+    if (!installPrompt) {
+      setShowWelcome(false);
+      setShowInstallGuide(true);
+      return;
+    }
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    setInstallPrompt(null);
+    if (choice.outcome === "accepted") setShowWelcome(false);
+  }
+
+  const installDialogs = <>
+    {showWelcome && !isStandalone && (
+      <div className="modal-backdrop">
+        <section className="install-dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+          <div className="brand login-brand"><ShieldCheck size={23}/><span>MarketMind <b>AI</b></span></div>
+          <p className="eyebrow">WELCOME · INDIAN STOCK MARKET RESEARCH</p>
+          <h2 id="welcome-title">Use MarketMind on your phone</h2>
+          <p className="dialog-copy">This app is designed to support your independent research on the Indian stock market—not to pressure you or make decisions for you.</p>
+          <div className="disclaimer">
+            <strong>Important disclaimer</strong>
+            <p>For research and educational use only. It is not financial advice, does not guarantee returns, and does not place trades. Markets involve risk; verify information and make your own decisions.</p>
+          </div>
+          <div className="dialog-actions">
+            <button className="primary" onClick={installApp}>Install app</button>
+            <button className="secondary-button" onClick={() => setShowWelcome(false)}>Continue in browser</button>
+          </div>
+        </section>
+      </div>
+    )}
+    {showInstallGuide && (
+      <div className="modal-backdrop">
+        <section className="install-dialog" role="dialog" aria-modal="true" aria-labelledby="install-guide-title">
+          <button className="dialog-close" aria-label="Close install instructions" onClick={() => setShowInstallGuide(false)}>×</button>
+          <p className="eyebrow">INSTALL MARKETMIND</p>
+          <h2 id="install-guide-title">Add the app to your home screen</h2>
+          <p className="dialog-copy">In Android Chrome, open the browser menu <strong>⋮</strong>, then choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. The installed app opens full-screen.</p>
+          <p className="dialog-copy">This research tool does not place orders. Market analysis is not a promise of performance or a substitute for your own judgment.</p>
+          <button className="primary" onClick={() => setShowInstallGuide(false)}>Got it</button>
+        </section>
+      </div>
+    )}
+  </>;
+
   const indices = dashboard?.indices || {};
   if (!accessToken) {
     return (
       <div className="login-screen">
         <form className="login-card" onSubmit={saveAccessToken}>
           <div className="brand login-brand"><ShieldCheck size={23}/><span>MarketMind <b>AI</b></span></div>
+          {!isStandalone && <button className="install-button login-install" type="button" onClick={installApp}>Install app</button>}
           <p className="eyebrow">PRIVATE PERSONAL ACCESS</p>
           <h1>Connect your app</h1>
           <p>Enter the access token you configured on the backend host. It is saved only in this browser on this device.</p>
@@ -105,6 +169,7 @@ export default function App() {
           <input id="access-token" type="password" autoComplete="current-password" value={tokenDraft} onChange={event => setTokenDraft(event.target.value)} required />
           <button className="primary" type="submit">Unlock MarketMind</button>
         </form>
+        {installDialogs}
       </div>
     );
   }
@@ -124,7 +189,7 @@ export default function App() {
           <div><p className="eyebrow">QUANTITATIVE RESEARCH</p><h1>{active}</h1></div>
           <div className="status"><span className={`dot ${dashboard?.data_mode === "demo" ? "demo" : dashboard ? "live" : ""}`}/>{dashboard ? `${dashboard.data_mode.toUpperCase()} MODE` : "CONNECTING"}</div>
           <button className="icon-button" aria-label="Notifications"><Bell size={19}/></button>
-          {installPrompt && <button className="install-button" onClick={async () => { await installPrompt.prompt(); setInstallPrompt(null); }}>Install app</button>}
+          {!isStandalone && <button className="install-button" onClick={installApp}>Install app</button>}
           <button className="icon-button" aria-label="Lock app" title="Lock app" onClick={lockApp}><LogOut size={18}/></button>
         </header>
 
@@ -189,6 +254,7 @@ export default function App() {
           <section className="card placeholder"><h2>{active}</h2><p>{active === "Backtesting" ? "Run synthetic and historical backtests through /api/backtesting/run." : "This view is available through the REST API and can be extended."}</p></section>
         )}
       </main>
+      {installDialogs}
     </div>
   );
 }
