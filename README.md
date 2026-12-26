@@ -177,20 +177,21 @@ Back up Docker volumes `postgres-data`, `backend-data`, `caddy-data` and keep bo
 The PWA can be hosted on Vercel Free, the FastAPI API on Render Free, and PostgreSQL on Supabase Free. This does not require your laptop to stay on, but the free Render API sleeps while idle, so the first mobile request may take a while to wake it. The Supabase free database may pause under inactivity/plan rules. Free tiers and eligibility can change.
 
 1. Create a **private** GitHub repository and push this project. `.env` files and the downloaded instrument master are ignored; do not make secrets public.
-2. Deploy `frontend/` as a Vercel project. Set build environment variable `VITE_API_BASE_URL` to the Render API origin, e.g. `https://marketmind-ai-api.onrender.com` (no trailing slash). Vercel serves the HTTPS installable PWA.
+2. Deploy `frontend/` as a Vercel project. Vercel serves the HTTPS app and its same-origin API proxy; visitors do not enter a backend token.
 3. Create a Supabase free project and copy its PostgreSQL connection URI for `DATABASE_URL`.
 4. Create a Render Web Service from `render.yaml` (Blueprint) or connect the repository manually. Set secret environment variables in Render:
    - `DATABASE_URL`: Supabase PostgreSQL URI
-   - `MARKETMIND_ACCESS_TOKEN`: a unique random token used to lock the personal API
+   - `MARKETMIND_ACCESS_TOKEN`: a unique random token for server-to-server Vercel-to-Render authentication
    - `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD`, `ANGEL_TOTP_SECRET`
 5. Wait for Render's `/api/health` check. The instrument master downloads at startup when absent. Check the `market_data` health field before using scanners.
-6. On Android, open the Vercel URL in a browser. Installation is optional; the app works directly from the page.
+6. In Vercel project settings, set server-side environment variables `MARKETMIND_API_URL` (the Render HTTPS origin) and `MARKETMIND_ACCESS_TOKEN` (the same value configured in Render), then redeploy. Do not prefix either variable with `VITE_`.
+7. On Android, open the Vercel URL in a browser. Installation is optional; the app works directly from the page.
 
-Generate the access token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Enter that same token in Render's `MARKETMIND_ACCESS_TOKEN` and in the PWA sign-in screen on Android. The Android app keeps it in that browser's local storage; use **Lock app** to clear it. Do not put this token or Angel One keys in Vercel build variables. Angel One keys belong only in Render's backend environment variables.
+Generate the access token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Configure it only in Render and Vercel server-side environment variables; visitors never see or enter it. Do not put this token or Angel One keys in Vercel build variables. Angel One keys belong only in Render's backend environment variables.
 
 Free hosting is on-demand only: no reliable continuous scan worker, instant alerts, live WebSocket stream, or guaranteed uptime. Render sleeps while idle; the first request can take time. The scanners run when requested and the live dashboard explicitly reports that index quotes are not connected.
 
-For Vercel, set `VITE_API_BASE_URL` to the HTTPS backend origin at build time and configure backend `CORS_ORIGINS` to the exact Vercel domain. Keep the API on a backend host, not Vercel serverless.
+The Vercel proxy exposes only the public dashboard, scanner, health, and stateless risk-calculation routes; private portfolio/settings APIs are not proxied. Keep Angel One credentials only on the backend host.
 
 ## Deployment scope and live-data limits
 

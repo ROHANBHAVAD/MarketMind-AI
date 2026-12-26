@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Activity, BarChart3, Bell, Calculator, LayoutDashboard, LineChart, LogOut, Settings, ShieldCheck, TrendingUp } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Activity, BarChart3, Bell, Calculator, LayoutDashboard, LineChart, Settings, ShieldCheck, TrendingUp } from "lucide-react";
 
 type Dashboard = {
   data_mode: string;
@@ -25,12 +25,10 @@ const nav = [
   ["Settings", Settings],
 ] as const;
 
-async function getJson<T>(path: string): Promise<T> {
-  const token = localStorage.getItem("marketmind_access_token");
-  const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || ""}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (response.status === 401) throw new Error("Access token rejected. Sign in again.");
+async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  if (response.status === 503) throw new Error("The backend is not configured yet. The app is open, but live data is unavailable.");
+  if (response.status === 502) throw new Error("The backend is waking up or temporarily unavailable. Please retry.");
   if (!response.ok) throw new Error(`Request failed: ${response.status}`);
   return response.json();
 }
@@ -42,14 +40,16 @@ export default function App() {
   const [risk, setRisk] = useState({ capital: 100000, entry: 100, exit_price: 102, stop_loss: 98, quantity: 50, direction: "BUY" });
   const [riskResult, setRiskResult] = useState<any>(null);
   const [loadError, setLoadError] = useState("");
+  const [scannerError, setScannerError] = useState("");
+  const [riskError, setRiskError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(() => window.matchMedia("(display-mode: standalone)").matches);
   const [showWelcome, setShowWelcome] = useState(() => !window.matchMedia("(display-mode: standalone)").matches);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
-  const [accessToken, setAccessToken] = useState(() => localStorage.getItem("marketmind_access_token") || "");
-  const [tokenDraft, setTokenDraft] = useState("");
 
   useEffect(() => {
+    localStorage.removeItem("marketmind_access_token");
     const handler = (event: Event) => {
       event.preventDefault();
       setInstallPrompt(event as BeforeInstallPromptEvent);
@@ -69,45 +69,53 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!accessToken) return;
-    getJson<Dashboard>("/api/dashboard")
-      .then(data => { setDashboard(data); setLoadError(""); })
-      .catch(error => { setDashboard(null); setLoadError(error instanceof Error ? error.message : "Unable to reach MarketMind API."); });
-  }, [accessToken]);
+    let cancelled = false;
+    setLoadError("");
+    apiJson<Dashboard>("/api/dashboard")
+      .then(data => {
+        if (cancelled) return;
+        setDashboard(data);
+        setLoadError("");
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setDashboard(null);
+        setLoadError(error instanceof Error ? error.message : "Unable to reach MarketMind API.");
+      });
+    return () => { cancelled = true; };
+  }, [retryCount]);
 
   useEffect(() => {
-    if (!accessToken) return;
-    if (active === "Intraday" || active === "Swing") {
-      getJson<any>(active === "Intraday" ? "/api/scanner/intraday" : "/api/scanner/swing")
-        .then(data => { setSignals(data.opportunities || []); setLoadError(data.message || ""); })
-        .catch(() => { setSignals([]); setLoadError("Scanner API is unavailable."); });
-    }
-  }, [active, accessToken]);
+    if (active !== "Intraday" && active !== "Swing") return;
+    let cancelled = false;
+    setScannerError("");
+    apiJson<any>(active === "Intraday" ? "/api/scanner/intraday" : "/api/scanner/swing")
+      .then(data => {
+        if (cancelled) return;
+        setSignals(data.opportunities || []);
+        setScannerError(data.message || "");
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setSignals([]);
+        setScannerError(error instanceof Error ? error.message : "Scanner API is unavailable.");
+      });
+    return () => { cancelled = true; };
+  }, [active, retryCount]);
 
   async function calculateRisk() {
-    const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || ""}/api/risk/calculate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("marketmind_access_token") || ""}` },
-      body: JSON.stringify(risk),
-    });
-    if (!response.ok) throw new Error(`Risk calculation failed (${response.status})`);
-    setRiskResult(await response.json());
-  }
-
-  function saveAccessToken(event: FormEvent) {
-    event.preventDefault();
-    const value = tokenDraft.trim();
-    if (!value) return;
-    localStorage.setItem("marketmind_access_token", value);
-    setAccessToken(value);
-    setTokenDraft("");
-  }
-
-  function lockApp() {
-    localStorage.removeItem("marketmind_access_token");
-    setAccessToken("");
-    setDashboard(null);
-    setSignals([]);
+    setRiskError("");
+    try {
+      const result = await apiJson<any>("/api/risk/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(risk),
+      });
+      setRiskResult(result);
+    } catch (error) {
+      setRiskResult(null);
+      setRiskError(error instanceof Error ? error.message : "Risk calculation is unavailable.");
+    }
   }
 
   async function installApp() {
@@ -156,24 +164,6 @@ export default function App() {
   </>;
 
   const indices = dashboard?.indices || {};
-  if (!accessToken) {
-    return (
-      <div className="login-screen">
-        <form className="login-card" onSubmit={saveAccessToken}>
-          <div className="brand login-brand"><ShieldCheck size={23}/><span>MarketMind <b>AI</b></span></div>
-          {!isStandalone && <button className="install-button login-install" type="button" onClick={installApp}>Install app</button>}
-          <p className="eyebrow">PRIVATE PERSONAL ACCESS</p>
-          <h1>Connect your app</h1>
-          <p>Enter the access token you configured on the backend host. It is saved only in this browser on this device.</p>
-          <label htmlFor="access-token">Backend access token</label>
-          <input id="access-token" type="password" autoComplete="current-password" value={tokenDraft} onChange={event => setTokenDraft(event.target.value)} required />
-          <button className="primary" type="submit">Unlock MarketMind</button>
-        </form>
-        {installDialogs}
-      </div>
-    );
-  }
-
   return (
     <div className="app">
       <aside className="sidebar">
@@ -187,13 +177,12 @@ export default function App() {
       <main>
         <header>
           <div><p className="eyebrow">QUANTITATIVE RESEARCH</p><h1>{active}</h1></div>
-          <div className="status"><span className={`dot ${dashboard?.data_mode === "demo" ? "demo" : dashboard ? "live" : ""}`}/>{dashboard ? `${dashboard.data_mode.toUpperCase()} MODE` : "CONNECTING"}</div>
+          <div className="status"><span className={`dot ${dashboard?.data_mode === "demo" ? "demo" : dashboard ? "live" : ""}`}/>{dashboard ? `${dashboard.data_mode.toUpperCase()} MODE` : loadError ? "API OFFLINE" : "CONNECTING"}</div>
           <button className="icon-button" aria-label="Notifications"><Bell size={19}/></button>
           {!isStandalone && <button className="install-button" onClick={installApp}>Install app</button>}
-          <button className="icon-button" aria-label="Lock app" title="Lock app" onClick={lockApp}><LogOut size={18}/></button>
         </header>
 
-        {loadError && <div className="alert" role="status">{loadError}</div>}
+        {loadError && <div className="alert connection-alert" role="status"><span>{loadError}</span><button className="secondary-button" onClick={() => setRetryCount(count => count + 1)}>Retry</button></div>}
         {dashboard?.warning && <div className="alert">{dashboard.warning}</div>}
 
         {active === "Dashboard" && <>
@@ -207,21 +196,21 @@ export default function App() {
             ))}
           </section>
           <section className="grid stats">
-            <article className="card"><div className="card-label">Market regime</div><strong>{dashboard?.market_regime || "SIDEWAYS"}</strong></article>
-            <article className="card"><div className="card-label">Stocks analysed</div><strong>{dashboard?.stocks_analysed || 0}</strong></article>
-            <article className="card"><div className="card-label">Qualified signals</div><strong>{dashboard?.qualified_signals || 0}</strong></article>
-            <article className="card"><div className="card-label">Data status</div><strong className="small">{dashboard?.market_data || "DEMO DATA"}</strong></article>
+            <article className="card"><div className="card-label">Market regime</div><strong>{dashboard?.market_regime || "—"}</strong></article>
+            <article className="card"><div className="card-label">Stocks analysed</div><strong>{dashboard?.stocks_analysed ?? "—"}</strong></article>
+            <article className="card"><div className="card-label">Qualified signals</div><strong>{dashboard?.qualified_signals ?? "—"}</strong></article>
+            <article className="card"><div className="card-label">Data status</div><strong className="small">{dashboard?.market_data || (loadError ? "API UNAVAILABLE" : "CONNECTING")}</strong></article>
           </section>
           <article className="card opportunities">
             <div className="section-head"><div><p className="eyebrow">CURRENT SCAN</p><h2>High-quality opportunities</h2></div></div>
-            <div className="empty"><BarChart3 size={28}/><strong>NO HIGH-QUALITY OPPORTUNITY FOUND.</strong><span>Signals appear only when evidence passes validation.</span></div>
+            <div className="empty"><BarChart3 size={28}/><strong>{loadError ? "MARKET DATA IS NOT CONNECTED." : "NO HIGH-QUALITY OPPORTUNITY FOUND."}</strong><span>{loadError ? "The app is open; market data will appear once the backend is connected." : "Signals appear only when evidence passes validation."}</span></div>
           </article>
         </>}
 
         {(active === "Intraday" || active === "Swing") && (
           <section className="card table-card">
-            <div className="section-head"><div><p className="eyebrow">{active.toUpperCase()} SCANNER</p><h2>Ranked opportunities</h2></div><span className="badge">{dashboard?.data_mode?.toUpperCase() || "CONNECTING"}</span></div>
-            {signals.length === 0 ? <div className="empty"><strong>{loadError || "NO HIGH-QUALITY OPPORTUNITY FOUND."}</strong></div> :
+            <div className="section-head"><div><p className="eyebrow">{active.toUpperCase()} SCANNER</p><h2>Ranked opportunities</h2></div><span className="badge">{dashboard?.data_mode?.toUpperCase() || (loadError ? "OFFLINE" : "CONNECTING")}</span></div>
+            {signals.length === 0 ? <div className="empty"><strong>{scannerError || "NO HIGH-QUALITY OPPORTUNITY FOUND."}</strong></div> :
               <div className="table">{signals.map((s) => (
                 <article className="signal-row" key={s.symbol}>
                   <div><strong>{s.symbol}</strong><span>{s.direction} · {s.strategy}</span></div>
@@ -244,6 +233,7 @@ export default function App() {
               <label>Direction<select value={risk.direction} onChange={e => setRisk({...risk, direction: e.target.value})}><option>BUY</option><option>SELL</option></select></label>
             </div>
             <button className="primary" onClick={calculateRisk}>Calculate estimate</button>
+            {riskError && <div className="alert" role="status">{riskError}</div>}
             {riskResult && <div className="risk-results">
               {Object.entries(riskResult).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{String(value)}</strong></div>)}
             </div>}
