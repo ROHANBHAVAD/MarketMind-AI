@@ -181,11 +181,10 @@ The PWA can be hosted on Vercel Free, the FastAPI API on Render Free, and Postgr
 3. Create a Supabase free project and copy its PostgreSQL connection URI for `DATABASE_URL`.
 4. Create a Render Web Service from `render.yaml` (Blueprint) or connect the repository manually. Set secret environment variables in Render:
    - `DATABASE_URL`: Supabase PostgreSQL URI
-   - `CORS_ORIGINS`: exact Vercel HTTPS origin, e.g. `https://your-project.vercel.app`
    - `MARKETMIND_ACCESS_TOKEN`: a unique random token used to lock the personal API
    - `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD`, `ANGEL_TOTP_SECRET`
 5. Wait for Render's `/api/health` check. The instrument master downloads at startup when absent. Check the `market_data` health field before using scanners.
-6. On Android Chrome, open the Vercel URL and choose **Install app** / **Add to Home screen**.
+6. On Android, open the Vercel URL in a browser. Installation is optional; the app works directly from the page.
 
 Generate the access token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Enter that same token in Render's `MARKETMIND_ACCESS_TOKEN` and in the PWA sign-in screen on Android. The Android app keeps it in that browser's local storage; use **Lock app** to clear it. Do not put this token or Angel One keys in Vercel build variables. Angel One keys belong only in Render's backend environment variables.
 

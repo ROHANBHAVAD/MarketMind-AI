@@ -14,7 +14,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
-        sync: false
+        value: https://market-mind-ai-gold.vercel.app
       - key: MARKETMIND_ACCESS_TOKEN
         sync: false
       - key: ANGEL_API_KEY
