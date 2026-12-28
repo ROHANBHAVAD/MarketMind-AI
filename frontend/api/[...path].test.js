@@ -84,6 +84,33 @@ test("proxies only the allowed risk request with the server-side token", async (
   }
 });
 
+test("proxies the backend health check", async () => {
+  const originalUrl = process.env.MARKETMIND_API_URL;
+  const originalToken = process.env.MARKETMIND_ACCESS_TOKEN;
+  const originalFetch = globalThis.fetch;
+  process.env.MARKETMIND_API_URL = "https://api.example.test";
+  process.env.MARKETMIND_ACCESS_TOKEN = "server-only-test-token";
+  globalThis.fetch = async (url) => {
+    assert.equal(url.href, "https://api.example.test/api/health");
+    return new Response('{"status":"ok","data_mode":"demo","market_data":"DEMO DATA"}', {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const res = createResponse();
+    await handler({ method: "GET", url: "/api/health", headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.match(res.body, /"status":"ok"/);
+  } finally {
+    if (originalUrl === undefined) delete process.env.MARKETMIND_API_URL;
+    else process.env.MARKETMIND_API_URL = originalUrl;
+    if (originalToken === undefined) delete process.env.MARKETMIND_ACCESS_TOKEN;
+    else process.env.MARKETMIND_ACCESS_TOKEN = originalToken;
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("does not proxy private API routes", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("private routes must not be proxied"); };

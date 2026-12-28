@@ -14,6 +14,12 @@ type Dashboard = {
   warning?: string | null;
 };
 
+type ApiHealth = {
+  status: string;
+  data_mode: string;
+  market_data: string;
+};
+
 type MarketSignal = {
   symbol: string;
   direction: string;
@@ -46,6 +52,8 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
 export default function App() {
   const [active, setActive] = useState("Dashboard");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
+  const [apiHealthError, setApiHealthError] = useState("");
   const [dashboardSignals, setDashboardSignals] = useState<MarketSignal[]>([]);
   const [signals, setSignals] = useState<any[]>([]);
   const [risk, setRisk] = useState({ capital: 100000, entry: 100, exit_price: 102, stop_loss: 98, quantity: 50, direction: "BUY" });
@@ -89,6 +97,17 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     setLoadError("");
+    setApiHealth(null);
+    setApiHealthError("");
+    apiJson<ApiHealth>("/api/health")
+      .then(health => {
+        if (cancelled) return;
+        setApiHealth(health);
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setApiHealthError(error instanceof Error ? error.message : "Unable to reach MarketMind API.");
+      });
     apiJson<Dashboard>("/api/dashboard")
       .then(data => {
         if (cancelled) return;
@@ -262,7 +281,7 @@ export default function App() {
       <main>
         <header>
           <div><p className="eyebrow">QUANTITATIVE RESEARCH</p><h1>{active}</h1></div>
-          <div className="status"><span className={`dot ${dashboard?.data_mode === "demo" ? "demo" : dashboard ? "live" : ""}`}/>{dashboard ? `${dashboard.data_mode.toUpperCase()} MODE` : loadError ? "API OFFLINE" : "CONNECTING"}</div>
+          <div className="status"><span className={`dot ${apiHealth ? (apiHealth.data_mode === "demo" ? "demo" : "live") : ""}`}/>{apiHealth ? `API ONLINE · ${apiHealth.data_mode.toUpperCase()} MODE` : apiHealthError ? "API OFFLINE" : "CONNECTING"}</div>
           <button
             className="icon-button"
             aria-label={notificationPermission === "granted" ? "Browser notifications enabled" : "Enable browser notifications"}
