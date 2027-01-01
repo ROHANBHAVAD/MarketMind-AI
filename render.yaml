@@ -25,5 +25,9 @@ services:
         sync: false
       - key: ANGEL_TOTP_SECRET
         sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
       - key: INSTRUMENT_MASTER_PATH
         value: /tmp/angel_scrip_master.json

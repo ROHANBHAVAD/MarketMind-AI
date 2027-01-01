@@ -183,17 +183,18 @@ The PWA can be hosted on Vercel Free, the FastAPI API on Render Free, and Postgr
    - `DATABASE_URL`: Supabase PostgreSQL URI
    - `MARKETMIND_ACCESS_TOKEN`: a unique random token for server-to-server Vercel-to-Render authentication
    - `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD`, `ANGEL_TOTP_SECRET`
+   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`: required for Telegram signal alerts
 5. Wait for Render's `/api/health` check. The instrument master downloads at startup when absent. Check the `market_data` health field before using scanners.
 6. In Vercel project settings, set server-side environment variables `MARKETMIND_API_URL` (the Render HTTPS origin) and `MARKETMIND_ACCESS_TOKEN` (the same value configured in Render), then redeploy. Do not prefix either variable with `VITE_`.
 7. On Android, open the Vercel URL in a browser. Installation is optional; the app works directly from the page.
 
 Generate the access token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Configure it only in Render and Vercel server-side environment variables; visitors never see or enter it. Do not put this token or Angel One keys in Vercel build variables. Angel One keys belong only in Render's backend environment variables.
 
-Free hosting is on-demand only: no reliable continuous scan worker, instant alerts, live WebSocket stream, or guaranteed uptime. Render sleeps while idle; the first request can take time. The scanners run when requested and the live dashboard explicitly reports that index quotes are not connected.
+Free hosting is on-demand only: no reliable continuous scan worker, instant alerts, live WebSocket stream, or guaranteed uptime. Render sleeps while idle; the first request can take time. The scanners run when requested. Qualified live scanner results trigger a Telegram alert when the Telegram secrets above are configured; repeated signals for the same symbol and strategy are deduplicated per day. Demo results never trigger Telegram alerts. The live dashboard explicitly reports that index quotes are not connected.
 
 The Vercel proxy exposes only the public dashboard, scanner, health, and stateless risk-calculation routes; private portfolio/settings APIs are not proxied. Keep Angel One credentials only on the backend host.
 
-The dashboard checks the intraday scanner every five minutes while the page is open. Visitors can opt in with the bell button to receive browser notifications for newly qualified signals. Notifications require browser permission and are best-effort only while the app is active; they are not delivered while the page is closed or the free backend is asleep. Installing the app is not required.
+The dashboard checks the intraday scanner every five minutes while the page is open. Visitors can opt in with the bell button to receive browser notifications for newly qualified signals. Browser notifications require permission and are best-effort only while the app is active; Telegram alerts are sent by the backend when configured. Installing the app is not required.
 
 ## Deployment scope and live-data limits
 

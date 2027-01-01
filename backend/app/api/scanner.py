@@ -1,8 +1,13 @@
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from aiohttp import ClientError
 from fastapi import APIRouter
+from sqlalchemy.exc import SQLAlchemyError
 from ..config import get_settings
 from ..data.historical_data import synthetic_ohlcv
 from ..data.instrument_master import load_universe
+from ..notifications.notification_manager import notify
 from ..quant.indicators import atr
 from ..scanner.stock_ranker import rank_stock
 from ..risk.stop_loss import calculate_stop
@@ -46,6 +51,23 @@ async def scan(strategy: str):
                 "probability_notice": "INSUFFICIENT DATA FOR RELIABLE PROBABILITY ESTIMATION.",
             })
     results.sort(key=lambda item: item["score"], reverse=True)
+    top_results = results[:10]
+    if not demo_mode and settings.telegram_bot_token and settings.telegram_chat_id:
+        scan_date = datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
+        for signal in top_results:
+            dedupe_key = f"{strategy}:{signal['symbol']}:{scan_date}"
+            message = (
+                f"MarketMind AI {strategy} signal: {signal['symbol']} {signal['direction']}\n"
+                f"Entry: ₹{signal['entry']} | Stop loss: ₹{signal['stop_loss']} | "
+                f"Score: {signal['score']}\n"
+                "Research alert only; not financial advice or an instruction to trade."
+            )
+            try:
+                sent = await notify(dedupe_key, message)
+                if not sent:
+                    log.warning("Telegram alert was not sent for %s (%s scan)", signal["symbol"], strategy)
+            except (ClientError, SQLAlchemyError, TimeoutError):
+                log.exception("Telegram alert failed for %s (%s scan)", signal["symbol"], strategy)
     if not results:
         if demo_mode:
             message = "NO HIGH-QUALITY OPPORTUNITY FOUND."
@@ -54,7 +76,7 @@ async def scan(strategy: str):
         else:
             message = "NO HIGH-QUALITY OPPORTUNITY FOUND."
         return {"opportunities": [], "message": message, "demo": demo_mode, "data_failures": len(unavailable_symbols)}
-    return {"opportunities": results[:10], "message": None, "demo": demo_mode, "data_failures": len(unavailable_symbols)}
+    return {"opportunities": top_results, "message": None, "demo": demo_mode, "data_failures": len(unavailable_symbols)}
 
 
 @router.get("/api/scanner/intraday")
